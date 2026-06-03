@@ -13,7 +13,7 @@ export const CUSTOM_CONNECTION_FIELDS = Object.freeze([
 export const CUSTOM_CREDENTIAL_KEYS = Object.freeze([
     'openai', 'claude', 'openrouter', 'ai21', 'makersuite', 'vertexai', 'mistralai',
     'custom', 'cohere', 'perplexity', 'groq', 'chutes', 'electronhub', 'nanogpt',
-    'deepseek', 'aimlapi', 'xai', 'fireworks', 'minimax', 'moonshot', 'cometapi',
+    'deepseek', 'aimlapi', 'xai', 'fireworks', 'minimax', 'moonshot', 'linkapi', 'cometapi',
     'azure_openai', 'zai', 'siliconflow', 'pollinations', 'workers_ai',
 ].map(name => `api_key_${name}`));
 
