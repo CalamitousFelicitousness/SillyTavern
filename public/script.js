@@ -4033,6 +4033,8 @@ class StreamingProcessor {
         const isContinue = this.type == 'continue';
         this.stoppingStrings = getStoppingStrings(isImpersonate, isContinue, main_api);
 
+        /** @type {string?} Latest streamed reasoning, null until the first chunk */
+        let latestReasoning = null;
         try {
             const sw = new Stopwatch(1000 / power_user.streaming_fps);
             const timestamps = [];
@@ -4052,12 +4054,15 @@ class StreamingProcessor {
                 if (logprobs) {
                     this.messageLogprobs.push(...(Array.isArray(logprobs) ? logprobs : [logprobs]));
                 }
-                // Get the updated reasoning string into the handler
-                this.reasoningHandler.updateReasoning(this.messageId, state?.reasoning);
+                latestReasoning = state?.reasoning ?? '';
                 this.images = state?.images ?? [];
                 this.reasoningSignature = state?.signature ?? null;
                 await eventSource.emit(event_types.STREAM_TOKEN_RECEIVED, text);
-                await sw.tick(async () => await this.onProgressStreaming(this.messageId, this.continueMessage + text));
+                await sw.tick(async () => {
+                    // Regex scripts run over the whole reasoning, so apply them per frame rather than per chunk
+                    this.reasoningHandler.updateReasoning(this.messageId, latestReasoning);
+                    await this.onProgressStreaming(this.messageId, this.continueMessage + text);
+                });
             }
             const seconds = (timestamps[timestamps.length - 1] - timestamps[0]) / 1000;
             console.warn(`Stream stats: ${timestamps.length} tokens, ${seconds.toFixed(2)} seconds, rate: ${Number(timestamps.length / seconds).toFixed(2)} TPS`);
@@ -4068,6 +4073,11 @@ class StreamingProcessor {
                 this.onErrorStreaming();
             }
             return this.result;
+        } finally {
+            // Chunks after the last frame are not in the handler yet
+            if (latestReasoning !== null) {
+                this.reasoningHandler.updateReasoning(this.messageId, latestReasoning);
+            }
         }
 
         this.isFinished = true;

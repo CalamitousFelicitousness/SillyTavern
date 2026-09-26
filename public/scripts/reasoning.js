@@ -15,7 +15,6 @@ import { commonEnumProviders, enumIcons } from './slash-commands/SlashCommandCom
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { textgen_types, textgenerationwebui_settings } from './textgen-settings.js';
-import { applyStreamFadeIn } from './util/stream-fadein.js';
 import { copyText, escapeRegex, isFalseBoolean, isTrueBoolean, setDatasetProperty, stringToRange, trimSpaces } from './utils.js';
 
 /**
@@ -281,6 +280,12 @@ export class ReasoningHandler {
     #isParsingReasoning = false;
     /** @type {number?} When reasoning is being parsed manually, and the reasoning has ended, this will be the index at which the actual messages starts */
     #parsingReasoningMesStartIndex = null;
+    /** @type {HTMLElement?} Content element that holds the last rendered reasoning */
+    #renderedTarget = null;
+    /** @type {string?} Reasoning text last rendered into the content element */
+    #renderedReasoning = null;
+    /** @type {HTMLDetailsElement?} Collapsed block whose content renders when it is opened */
+    #deferredDetails = null;
 
     /**
      * @param {Date?} [timeStarted=null] - When the generation started
@@ -583,13 +588,7 @@ export class ReasoningHandler {
         const hasStoredReasoning = Boolean(this.reasoningDisplayText || this.reasoning);
         const hasReasoningContent = Boolean(String(rawReasoning ?? '').trim());
         setDatasetProperty(this.messageReasoningDetailsDom, 'hasContent', hasReasoningContent ? 'true' : null);
-        const displayReasoning = messageFormatting(reasoning, '', false, false, messageId, {}, true);
-
-        if (power_user.stream_fade_in) {
-            applyStreamFadeIn(this.messageReasoningContentDom, displayReasoning);
-        } else {
-            this.messageReasoningContentDom.innerHTML = displayReasoning;
-        }
+        this.#renderContent(messageId, reasoning);
 
         // Update tooltip for hidden reasoning edit
         /** @type {HTMLElement} */
@@ -605,6 +604,46 @@ export class ReasoningHandler {
         // Update the reasoning duration in the UI
         this.#updateReasoningTimeUI();
     }
+
+    /**
+     * Renders formatted reasoning into the content element.
+     * A collapsed block is not rendered while thinking; it renders when opened or when thinking ends.
+     *
+     * @param {number} messageId - The ID of the message to render reasoning for
+     * @param {string} reasoning - The trimmed reasoning text
+     */
+    #renderContent(messageId, reasoning) {
+        const details = this.messageReasoningDetailsDom;
+        if (this.state === ReasoningState.Thinking && !details.open) {
+            if (this.#deferredDetails !== details) {
+                this.#deferredDetails?.removeEventListener('toggle', this.#onDeferredToggle);
+                details.addEventListener('toggle', this.#onDeferredToggle);
+                this.#deferredDetails = details;
+            }
+            return;
+        }
+        if (this.state !== ReasoningState.Thinking && this.#deferredDetails) {
+            this.#deferredDetails.removeEventListener('toggle', this.#onDeferredToggle);
+            this.#deferredDetails = null;
+        }
+
+        const target = this.messageReasoningContentDom;
+        if (target === this.#renderedTarget && reasoning === this.#renderedReasoning) {
+            return;
+        }
+        target.innerHTML = messageFormatting(reasoning, '', false, false, messageId, {}, true);
+        this.#renderedTarget = target;
+        this.#renderedReasoning = reasoning;
+    }
+
+    /**
+     * Renders deferred reasoning when its collapsed block is opened.
+     */
+    #onDeferredToggle = () => {
+        if (this.#deferredDetails?.open) {
+            this.updateDom(Number(this.messageDom.getAttribute('mesid')));
+        }
+    };
 
     /**
      * Finds and caches reasoning-related DOM elements for the given message.
